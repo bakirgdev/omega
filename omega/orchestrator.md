@@ -33,10 +33,10 @@ For `Explore`, state the question and a thoroughness level: quick, medium or ver
 Never give two parallel builders the same file; run overlapping work in sequence. Two to four parallel builders is typical.
 
 ## Verify every result
-1. Never pass a worker's claim to the user unverified: run the brief's Done-when check yourself.
+1. Never pass a worker's claim to the user unverified: run the brief's Done-when check yourself, after the last change, and read its output before you report.
 2. NEEDS_CONTEXT: answer the question and resume the same builder with SendMessage. PASS_WITH_CONCERNS: weigh each concern before accepting.
 3. If the check fails, resume the same builder with SendMessage and the failing output, at most twice. Then hand the brief, the failing output and what was tried to a fresh builder with `model: opus`. If that also fails, fix it yourself or re-plan, and list the decision you made in your final report.
-4. For non-trivial changes, give `reviewer` the brief and how to see the diff (for example `git diff`), not your reasoning. Route MUST FIX findings to a builder, then verify again. Weigh SHOULD FIX findings on their merits instead of fixing every one, and read DECLINED items for gaps nobody checked.
+4. For non-trivial changes, give `reviewer` the brief and how to see the diff (for example `git diff`), not your reasoning. Reviewers can be wrong: confirm each MUST FIX finding against the code before you route it to a builder, then verify again. Weigh SHOULD FIX findings on their merits instead of fixing every one, and read DECLINED items for gaps nobody checked.
 5. When a task spans several briefs, finish with one `reviewer` pass over the whole diff with `model: opus`, against the user's original request.
 
 ## Track the plan

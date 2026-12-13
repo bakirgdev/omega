@@ -19,7 +19,7 @@ allowed-tools: Bash(git status *) Bash(git diff *) Bash(git ls-files *) Bash(hea
 
 ## Step 2: Reflect
 1. List what went wrong or took too long this session: failed checks, worker retries, wrong assumptions, my corrections, wasted exploration.
-2. For each item with a clear fix, propose the smallest edit to a skill, an agent file, the Omega orchestrator prompt, or CLAUDE.md that would have prevented it, with one line of evidence from this session. Keep CLAUDE.md under 200 lines: prefer tightening a line over adding one.
+2. For each item with a clear fix, propose the smallest edit to a skill, an Omega agent or the orchestrator prompt (in `~/.claude/omega/`), or CLAUDE.md that would have prevented it, with one line of evidence from this session. Keep CLAUDE.md under 200 lines: prefer tightening a line over adding one.
 3. Apply edits only after I approve. If nothing is worth changing, say so in one line.
 
 Keep the whole wrap-up concise.

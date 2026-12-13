@@ -1,6 +1,6 @@
 # omega
 
-An orchestrator mode for [Claude Code](https://code.claude.com). Run `claude-omega` instead of `claude` and the session runs on Opus at `xhigh` effort as a lead engineer. It plans, writes self-contained briefs, sends implementation to cheaper worker subagents in parallel, re-runs every check itself, and has a fresh read-only reviewer check the diff before it reports back. Plain `claude` stays as it was, for quick tasks.
+An orchestrator mode for [Claude Code](https://code.claude.com). Run `claude-omega` instead of `claude` and the session runs on Opus at `high` effort as a lead engineer, in any directory. It plans, writes self-contained briefs, sends implementation to cheaper worker subagents in parallel, re-runs every check itself, and has a fresh read-only reviewer check the diff before it reports back. Plain `claude` stays as it was, for quick tasks.
 
 ## Why use it
 
@@ -21,28 +21,26 @@ Paste this into Claude Code:
 Set up Omega for me from https://github.com/bakirgdev/omega: clone it to a temporary directory, read SETUP.md there, and follow it.
 ```
 
-The agent checks your Claude Code version and config, then asks four questions: user or project scope, orchestrator model and effort, worker models, and optional parts. It copies the files from the clone, backs up anything it would overwrite, and asks before touching your shell rc. Finally it verifies that Claude Code loads everything. It never edits `settings.json`.
+The agent checks your Claude Code version and config, then asks three questions: orchestrator model and effort, worker models, and optional parts. It copies the files from the clone into `~/.claude/`, backs up anything it would overwrite, and asks before touching your shell rc. Finally it verifies that Claude Code loads everything. It never edits `settings.json`.
 
-Requires Claude Code 2.1.271 or later, and zsh or bash for the launchers.
+Requires Claude Code 2.1.271 or later (tested on 2.1.346), zsh or bash for the launchers, and `jq` for the tests only.
 
 ## What gets installed
 
-This repo's `.claude/` directory holds the files that get installed, and doubles as a working project-level install of the agents and `/wrap`.
+Omega installs globally only: everything lives under `~/.claude/`, and nothing goes into a project.
 
 | File | Installed to | Role |
 |---|---|---|
-| `.claude/omega/orchestrator.md` | `~/.claude/omega/` | Orchestration rules, appended to the default system prompt by the launchers |
-| `.claude/omega/omega.sh` | `~/.claude/omega/`, sourced from your rc | `claude-omega` (auto mode) and `claude-omega-dsp` (`--dangerously-skip-permissions`), both Opus at `xhigh` |
-| `.claude/agents/builder.md` | user or project `.claude/agents/` | Implements one brief, runs its Done-when check, reports `PASS`, `FAIL` or `BLOCKED` with the command output (Sonnet) |
-| `.claude/agents/reviewer.md` | user or project `.claude/agents/` | Read-only; checks a diff against its brief and reports `MUST FIX` and `SHOULD FIX` with `file:line` (Sonnet) |
-| `.claude/agents/Explore.md` | user or project `.claude/agents/` | Optional; replaces the built-in Explore so searches run on Haiku |
-| `.claude/skills/wrap/SKILL.md` | user or project `.claude/skills/` | Optional `/wrap`: updates stale docs from the session's diff, then proposes fixes to agents, skills and CLAUDE.md; applies nothing without approval |
+| `omega/orchestrator.md` | `~/.claude/omega/` | Orchestration rules, appended to the default system prompt by the launchers |
+| `omega/omega.sh` | `~/.claude/omega/`, sourced from your rc | `claude-omega` (auto mode) and `claude-omega-dsp` (`--dangerously-skip-permissions`), both Opus at `high` |
+| `omega/agents.json` | `~/.claude/omega/` | The workers, passed to each Omega session with `--agents`: `builder` (Sonnet) implements one brief and reports `PASS`, `PASS_WITH_CONCERNS`, `FAIL`, `BLOCKED` or `NEEDS_CONTEXT` with its check output; `reviewer` (Sonnet, read-only) reports `SPEC`, `MUST FIX`, `SHOULD FIX` and `DECLINED` with `file:line`; `Explore` (Haiku, optional) replaces the built-in search agent |
+| `skills/wrap/SKILL.md` | `~/.claude/skills/wrap/` | Optional `/wrap`: updates stale docs from the session's diff, then proposes fixes to agents, skills and CLAUDE.md; applies nothing without approval |
 
 ## How a session runs
 
 ```mermaid
 flowchart LR
-    U([You]) -->|task| O[Orchestrator<br/>Opus, xhigh]
+    U([You]) -->|task| O[Orchestrator<br/>Opus, high]
     O -->|question| E[Explore<br/>Haiku]
     E -->|paths + summary| O
     O -->|brief| B1[builder<br/>Sonnet]
@@ -50,17 +48,17 @@ flowchart LR
     B1 -->|STATUS + check output| O
     B2 -->|STATUS + check output| O
     O -->|brief + diff| R[reviewer<br/>Sonnet, read-only]
-    R -->|MUST FIX / SHOULD FIX| O
+    R -->|SPEC + MUST FIX / SHOULD FIX| O
     O -->|verified report| U
 ```
 
 1. **Decide.** The orchestrator delegates only when it pays: independent pieces that can run in parallel, large changes that would flood its context, noisy output (test suites, logs, wide searches), and independent review. Dependent single-thread work and small edits it does itself.
-2. **Brief.** Each brief has a goal, context (paths, decisions, rules CLAUDE.md doesn't already state), a file scope, a runnable Done-when check, and a report format. Parallel builders never share a file.
-3. **Verify.** The orchestrator runs every Done-when check itself. A failure goes back to the same builder through `SendMessage` with the output, at most twice, before it fixes the issue itself or re-plans.
-4. **Review.** For non-trivial changes, `reviewer` gets the brief and the diff but not the orchestrator's reasoning, and reports correctness gaps only. `MUST FIX` findings go back to a builder.
-5. **Report.** What changed, which checks ran with what result, and open risks.
+2. **Brief.** Each brief has a goal, context (paths, decisions, facts already verified, rules CLAUDE.md doesn't already state), a file scope, and a runnable Done-when check. Parallel builders never share a file. A builder replies in at most 15 lines plus its check output, so the orchestrator's context stays small.
+3. **Verify.** The orchestrator runs every Done-when check itself. A failure goes back to the same builder through `SendMessage` with the output, at most twice; then a fresh builder on Opus gets one try; then the orchestrator fixes it itself or re-plans and lists that decision in its report. `NEEDS_CONTEXT` gets an answer and a resume.
+4. **Review.** For non-trivial changes, `reviewer` gets the brief and the diff but not the orchestrator's reasoning, and is told not to trust the builder's report. It returns a `SPEC` verdict, correctness gaps, and what it `DECLINED` to judge. `MUST FIX` findings go back to a builder. A task that spans several briefs ends with one whole-diff review on Opus against your original request.
+5. **Report.** What changed, which checks ran with what result, decisions made on your behalf, and open risks.
 
-For jobs with more than about eight similar independent items, the orchestrator suggests a [dynamic workflow](https://code.claude.com/docs/en/workflows) and waits for you to opt in.
+For more than about eight similar independent items the orchestrator suggests a [dynamic workflow](https://code.claude.com/docs/en/workflows), and for one large mechanical change `/batch`; both wait for you to opt in. Ultracode replaces Omega's delegation rules, so don't combine them.
 
 ## Use
 
@@ -87,21 +85,23 @@ The orchestrator sent both changes to two builders in parallel. Each reported `S
 Each choice below departs from the obvious version of this setup for a documented reason.
 
 - **Appended prompt, not `claude --agent orchestrator`.** Running a custom agent as the main session replaces Claude Code's entire default system prompt with the agent body ([subagents docs](https://code.claude.com/docs/en/sub-agents#invoke-subagents-explicitly)), dropping the built-in guidance on tools, scoping, safety and verification. `--append-system-prompt-file` keeps all of it and adds the orchestration rules. Model and effort come from the `--model` and `--effort` flags, which apply to that session only. An `/omega` skill was the other candidate, but after compaction Claude Code drops the oldest invoked skills first, and the orchestrator's would be the oldest.
-- **Orchestrator rules are user-level only.** The launchers read `~/.claude/omega/orchestrator.md` and never a repo's copy, because a cloned repo's file would reach the system prompt before Claude Code's workspace trust check. Scope choice covers the agents and `/wrap`.
+- **Global only, and only in Omega sessions.** The launchers read `~/.claude/omega/` and never a repo's copy, because a cloned repo's file would reach the system prompt before Claude Code's workspace trust check. The workers come from `agents.json` through `--agents`, the session-scoped location that outranks project and user agents ([docs](https://code.claude.com/docs/en/sub-agents)), so they exist in every directory an Omega session starts in, while plain `claude` keeps its built-in Explore and sees no Omega agents. Interactive sessions refuse an `--agents` file path, so the launcher passes the file's contents inline, on every launch, resumes included.
 - **Builder on Sonnet, not Haiku.** Anthropic says Sonnet and Opus remain the better choices for complex agentic coding and suits Haiku to narrowly scoped tasks. Its published cost guidance found Opus with Sonnet subagents scoring about the same as Opus alone at lower cost, while Haiku subagents traded accuracy for savings ([choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model), [cost and intelligence](https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence)). Haiku remains a setup option.
-- **Explore on Haiku.** The built-in Explore runs on the session's model, so under Omega every search would run on Opus. An agent named `Explore` overrides it and keeps its own `model` ([docs](https://code.claude.com/docs/en/sub-agents#built-in-subagents)). It sets `omitClaudeMd: true` to stay as lean as the built-in, which also skips CLAUDE.md.
+- **Explore on Haiku.** The built-in Explore runs on the session's model, so under Omega every search would run on Opus. An agent named `Explore` overrides it and keeps its own `model` ([docs](https://code.claude.com/docs/en/sub-agents#built-in-subagents)); a test session confirmed the `--agents` copy runs on Haiku. It sets `omitClaudeMd: true` to stay as lean as the built-in, which also skips CLAUDE.md.
+- **Effort and turn caps per worker.** `builder` and `reviewer` run at `high` effort and `Explore` at `medium`, so a worker's cost doesn't follow the orchestrator's effort. `maxTurns` is 60 for `builder` and 40 for `reviewer` and `Explore`: lower caps cut real runs short, and a capped worker returns partial output the orchestrator can resume.
+- **No agent memory.** Durable knowledge goes in files you can read and review, such as CLAUDE.md through `/wrap`; no agent sets the `memory` field, which would also give the read-only workers write tools.
 - **No global environment variables.** `CLAUDE_CODE_SUBAGENT_MODEL` only fills in for agents without a `model` field, so setting it would quietly move `general-purpose` and others to that model in every session. A global `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` would change compaction everywhere too. To compact Omega sessions earlier, add `--autocompact 400000` (or another value from 100000 up) in `omega.sh`.
 - **Reviewer reports correctness only.** A reviewer asked to find problems always finds some, and fixing every style note adds churn ([best practices](https://code.claude.com/docs/en/best-practices)). The orchestrator weighs `SHOULD FIX` findings on their merits.
 - **Delegation is conditional.** Subagents pay off for parallel work, noisy output and independent review; a dependent chain that fits in one context is done better and cheaper in place ([best practices](https://code.claude.com/docs/en/best-practices), [cost and intelligence](https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence)).
 - **No worktree isolation.** Subagent worktrees branch from the default branch unless configured otherwise, so builders would not see uncommitted work ([worktrees](https://code.claude.com/docs/en/worktrees)). Disjoint file scopes, plus sequencing for overlaps, avoid that.
 - **Files ship pre-made, not embedded in the prompt.** One versioned source of truth, readable and diffable, that setup copies. The install prompt holds instructions only, so it cannot drift from the files.
-- **Not a plugin.** Plugin agents are namespaced (`omega:builder`), the Explore override is documented only for user and project agents, and a plugin can neither install the launchers nor ask setup questions.
+- **Not a plugin.** Plugin agents are namespaced (`omega:builder`), have the lowest scope priority so they cannot replace Explore, and would appear in every session instead of only Omega ones.
 
 ## Customize
 
 Edit the installed files directly:
 
-- **Worker model:** the `model:` line in `builder.md` or `reviewer.md` (`haiku`, `sonnet`, `opus`, `fable`, or a full model ID).
+- **Workers:** `~/.claude/omega/agents.json`: `model` (`haiku`, `sonnet`, `opus`, `fable`, or a full model ID), `effort`, `maxTurns`, `tools` and `prompt` per agent. It must stay valid JSON; check with `jq . ~/.claude/omega/agents.json`.
 - **Orchestrator model or effort:** `--model` and `--effort` in `~/.claude/omega/omega.sh`.
 - **Orchestration rules:** `~/.claude/omega/orchestrator.md`. `/wrap` proposes edits here when a session shows a rule went wrong.
 
@@ -111,20 +111,21 @@ Settings that silently override Omega, which setup reports if found: `CLAUDE_COD
 
 ```sh
 rm -r ~/.claude/omega ~/.claude/skills/wrap
-rm ~/.claude/agents/builder.md ~/.claude/agents/reviewer.md ~/.claude/agents/Explore.md
 ```
 
-For a project install, delete the same agent and skill files under the project's `.claude/` instead. Then remove the `source "$HOME/.claude/omega/omega.sh"` line from your rc file and restore any backups setup reported.
+Then remove the `source "$HOME/.claude/omega/omega.sh"` line from your rc file and restore any backups setup reported.
 
 ## Development
 
 ```sh
-shfmt -d .claude/omega/omega.sh tests/launchers.test.sh
-shellcheck .claude/omega/omega.sh tests/launchers.test.sh
+shfmt -d omega/omega.sh tests/launchers.test.sh
+shellcheck omega/omega.sh tests/launchers.test.sh
 tests/launchers.test.sh
 ```
 
-The test sources `omega.sh` in zsh and bash with a stub `claude` and checks the exact arguments each launcher passes.
+The test sources `omega.sh` in zsh and bash with a stub `claude` and checks the exact arguments each launcher passes, then checks that `agents.json` is valid and complete.
+
+To run Omega straight from a clone, so edits apply to the next session, symlink instead of copying: `ln -s "$PWD/omega" ~/.claude/omega` and `ln -s "$PWD/skills/wrap" ~/.claude/skills/wrap`.
 
 ## License
 

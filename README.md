@@ -15,27 +15,27 @@ Claude Code already plans and edits well on its own. Omega changes how a large, 
 
 ## Install
 
-Paste this into Claude Code:
-
-```text
-Set up Omega for me from https://github.com/bakirgdev/omega: clone it to a temporary directory, read SETUP.md there, and follow it.
+```sh
+git clone https://github.com/bakirgdev/omega ~/.claude/omega-src && ~/.claude/omega-src/install.sh
 ```
 
-The agent checks your Claude Code version and config, then asks three questions: orchestrator model and effort, worker models, and optional parts. It copies the files from the clone into `~/.claude/`, backs up anything it would overwrite, and asks before touching your shell rc. Finally it verifies that Claude Code loads everything. It never edits `settings.json`.
+`install.sh` asks nothing and is safe to re-run. It checks for Claude Code and `jq`, links `~/.claude/omega` and `~/.claude/skills/wrap` into the clone (moving anything already there to `~/.claude/omega-backups/`), adds one `source` line to your zsh or bash rc file, and warns about settings that override Omega or agent files left by older versions. It never edits `settings.json`. To have Claude Code do it instead, paste: `Install Omega for me by following https://github.com/bakirgdev/omega/blob/main/SETUP.md`.
 
-Requires Claude Code 2.1.271 or later (tested on 2.1.346), zsh or bash for the launchers, and `jq` (built into macOS 15 and later) for the naming hook.
+Update with `git -C ~/.claude/omega-src pull`; the links make the new version live in your next session.
+
+Requires Claude Code 2.1.271 or later (tested on 2.1.346), zsh or bash, and `jq` (built into macOS 15 and later).
 
 ## What gets installed
 
-Omega installs globally only: everything lives under `~/.claude/`, and nothing goes into a project.
+Omega installs globally only: everything lives under `~/.claude/`, and nothing goes into a project. The clone holds the files and `~/.claude/omega` links to its `omega/` folder.
 
-| File | Installed to | Role |
+| File | Reached as | Role |
 |---|---|---|
 | `omega/orchestrator.md` | `~/.claude/omega/` | Orchestration rules, appended to the default system prompt by the launchers |
 | `omega/omega.sh` | `~/.claude/omega/`, sourced from your rc | `claude-omega` (auto mode) and `claude-omega-dsp` (`--dangerously-skip-permissions`), both starting on the latest Opus (the `opus` alias) at `xhigh` |
-| `omega/agents.json` | `~/.claude/omega/` | The workers, passed to each Omega session with `--agents`: `builder` (Sonnet) implements one brief and reports `PASS`, `PASS_WITH_CONCERNS`, `FAIL`, `BLOCKED` or `NEEDS_CONTEXT` with its check output; `reviewer` (Sonnet, read-only) reports `SPEC`, `MUST FIX`, `SHOULD FIX` and `DECLINED` with `file:line`; `Explore` (Haiku, optional) replaces the built-in search agent |
+| `omega/agents.json` | `~/.claude/omega/` | The workers, passed to each Omega session with `--agents`: `builder` (Sonnet) implements one brief and reports `PASS`, `PASS_WITH_CONCERNS`, `FAIL`, `BLOCKED` or `NEEDS_CONTEXT` with its check output; `reviewer` (Sonnet, read-only) reports `SPEC`, `MUST FIX`, `SHOULD FIX` and `DECLINED` with `file:line`; `Explore` (Haiku) replaces the built-in search agent in Omega sessions |
 | `omega/settings.json`, `omega/name-session.sh` | `~/.claude/omega/` | Session settings for Omega only, passed with `--settings`: a `UserPromptSubmit` hook that names an unnamed session after its first prompt, such as `omega-fix-flaky-auth-tests` |
-| `skills/wrap/SKILL.md` | `~/.claude/skills/wrap/` | Optional `/wrap`: updates stale docs from the session's diff, then proposes fixes to agents, skills and CLAUDE.md; applies nothing without approval |
+| `skills/wrap/SKILL.md` | `~/.claude/skills/wrap/` | `/wrap`, which runs only when you type it: updates stale docs from the session's diff, then proposes fixes to agents, skills and CLAUDE.md; applies nothing without approval |
 
 ## How a session runs
 
@@ -87,7 +87,7 @@ Each choice below departs from the obvious version of this setup for a documente
 
 - **Appended prompt, not `claude --agent orchestrator`.** Running a custom agent as the main session replaces Claude Code's entire default system prompt with the agent body ([subagents docs](https://code.claude.com/docs/en/sub-agents#invoke-subagents-explicitly)), dropping the built-in guidance on tools, scoping, safety and verification. `--append-system-prompt-file` keeps all of it and adds the orchestration rules. Model and effort come from the `--model` and `--effort` flags, which apply to that session only. An `/omega` skill was the other candidate, but after compaction Claude Code drops the oldest invoked skills first, and the orchestrator's would be the oldest.
 - **Global only, and only in Omega sessions.** The launchers read `~/.claude/omega/` and never a repo's copy, because a cloned repo's file would reach the system prompt before Claude Code's workspace trust check. The workers come from `agents.json` through `--agents`, the session-scoped location that outranks project and user agents ([docs](https://code.claude.com/docs/en/sub-agents)), so they exist in every directory an Omega session starts in, while plain `claude` keeps its built-in Explore and sees no Omega agents. Interactive sessions refuse an `--agents` file path, so the launcher passes the file's contents inline, on every launch, resumes included.
-- **Builder on Sonnet, not Haiku.** Anthropic says Sonnet and Opus remain the better choices for complex agentic coding and suits Haiku to narrowly scoped tasks. Its published cost guidance found Opus with Sonnet subagents scoring about the same as Opus alone at lower cost, while Haiku subagents traded accuracy for savings ([choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model), [cost and intelligence](https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence)). Haiku remains a setup option.
+- **Builder on Sonnet, not Haiku.** Anthropic says Sonnet and Opus remain the better choices for complex agentic coding and suits Haiku to narrowly scoped tasks. Its published cost guidance found Opus with Sonnet subagents scoring about the same as Opus alone at lower cost, while Haiku subagents traded accuracy for savings ([choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model), [cost and intelligence](https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence)). Switch with `~/.claude/omega.local.json` (see Customize).
 - **Explore on Haiku.** The built-in Explore runs on the session's model, so under Omega every search would run on Opus. An agent named `Explore` overrides it and keeps its own `model` ([docs](https://code.claude.com/docs/en/sub-agents#built-in-subagents)); a test session confirmed the `--agents` copy runs on Haiku. It sets `omitClaudeMd: true` to stay as lean as the built-in, which also skips CLAUDE.md.
 - **Effort and turn caps per worker.** `builder` and `reviewer` run at `high` effort and `Explore` at `medium`, so a worker's cost doesn't follow the orchestrator's effort. `maxTurns` is 60 for `builder` and 40 for `reviewer` and `Explore`: lower caps cut real runs short, and a capped worker returns partial output the orchestrator can resume.
 - **No agent memory.** Durable knowledge goes in files you can read and review, such as CLAUDE.md through `/wrap`; no agent sets the `memory` field, which would also give the read-only workers write tools.
@@ -95,39 +95,38 @@ Each choice below departs from the obvious version of this setup for a documente
 - **Reviewer reports correctness only.** A reviewer asked to find problems always finds some, and fixing every style note adds churn ([best practices](https://code.claude.com/docs/en/best-practices)). The orchestrator weighs `SHOULD FIX` findings on their merits.
 - **Delegation is conditional.** Subagents pay off for parallel work, noisy output and independent review; a dependent chain that fits in one context is done better and cheaper in place ([best practices](https://code.claude.com/docs/en/best-practices), [cost and intelligence](https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence)).
 - **No worktree isolation.** Subagent worktrees branch from the default branch unless configured otherwise, so builders would not see uncommitted work ([worktrees](https://code.claude.com/docs/en/worktrees)). Disjoint file scopes, plus sequencing for overlaps, avoid that.
-- **Files ship pre-made, not embedded in the prompt.** One versioned source of truth, readable and diffable, that setup copies. The install prompt holds instructions only, so it cannot drift from the files.
-- **Session names from a hook.** Claude cannot rename its own session, but a `UserPromptSubmit` hook can return `sessionTitle` ([hooks docs](https://code.claude.com/docs/en/hooks)). The slug is the first four content words of your first prompt: free, instant, and deterministic, where asking a model would add latency to every first prompt. It never replaces a name you set with `-n` or `/rename`. Its settings file reaches Omega sessions only, and its hook runs beside your own hooks instead of replacing them.
+- **Linked, not copied, and no install questions.** The installed files are the clone's files, so an update is a `git pull` with nothing to merge, and your choices live outside them: `OMEGA_MODEL` and `OMEGA_EFFORT` in your rc file, worker changes in `~/.claude/omega.local.json`. Every choice the old setup asked about has a working default and can be changed later, so a plain script replaces an AI-followed install document.
+- **Session names from a hook.** Claude cannot rename its own session, but a `UserPromptSubmit` hook can return `sessionTitle` ([hooks docs](https://code.claude.com/docs/en/hooks)). The slug is the first four content words of your first prompt: free, instant, and deterministic, where asking a model would add latency to every first prompt. It never replaces a name you set with `-n` or `/rename`. It keeps only ASCII letters and digits, so `č` and `š` drop out and a prompt with no Latin words gets no name. Its settings file reaches Omega sessions only, and its hook runs beside your own hooks instead of replacing them.
 - **Not a plugin.** Plugin agents are namespaced (`omega:builder`), have the lowest scope priority so they cannot replace Explore, and would appear in every session instead of only Omega ones.
 
 ## Customize
 
-Edit the installed files directly:
+Your changes live outside the clone, so updates never overwrite them:
 
-- **Workers:** `~/.claude/omega/agents.json`: `model` (`haiku`, `sonnet`, `opus`, `fable`, or a full model ID), `effort`, `maxTurns`, `tools` and `prompt` per agent. It must stay valid JSON; check with `jq . ~/.claude/omega/agents.json`.
-- **Orchestrator model or effort:** for one session, `/model` or `/effort`; press `s` in their picker to apply to this session only, because `Enter` also saves the level as your default for plain `claude`. To change the starting values, edit `--model` and `--effort` in `~/.claude/omega/omega.sh`.
-- **Orchestration rules:** `~/.claude/omega/orchestrator.md`. `/wrap` proposes edits here when a session shows a rule went wrong.
+- **Orchestrator model or effort:** for one session, `/model` or `/effort`; press `s` in their picker to apply to this session only, because `Enter` also saves the level as your default for plain `claude`. To change the starting values, set `OMEGA_MODEL` or `OMEGA_EFFORT` in your rc file, for example `export OMEGA_EFFORT=high`.
+- **Workers:** create `~/.claude/omega.local.json` with only the fields you change; the launcher merges it over `agents.json`, for example `{"builder": {"model": "opus"}, "reviewer": {"maxTurns": 60}}`. Fields are `model` (`haiku`, `sonnet`, `opus`, `fable`, or a full model ID), `effort`, `maxTurns`, `tools` and `prompt`. The launcher refuses to start if either file is not valid JSON.
+- **Orchestration rules:** edit `orchestrator.md` in the clone and commit it to your fork; `/wrap` proposes edits here when a session shows a rule went wrong.
 
-Settings that silently override Omega, which setup reports if found: `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` (subagents ignore their `model`), `CLAUDE_CODE_EFFORT_LEVEL` (beats `--effort`), and `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS`.
+Settings that silently override Omega, which `install.sh` warns about: `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` (subagents ignore their `model`), `CLAUDE_CODE_EFFORT_LEVEL` (beats `--effort`), and `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS`.
 
 ## Uninstall
 
 ```sh
-rm -r ~/.claude/omega ~/.claude/skills/wrap
+rm -rf ~/.claude/omega ~/.claude/skills/wrap ~/.claude/omega-src ~/.claude/omega.local.json
+# after restoring anything you need: rm -rf ~/.claude/omega-backups
 ```
 
-Then remove the `source "$HOME/.claude/omega/omega.sh"` line from your rc file and restore any backups setup reported.
+Then remove the `# Omega launchers` comment and the `source "$HOME/.claude/omega/omega.sh"` line from your rc file, and move back anything you want from `~/.claude/omega-backups/` before deleting it.
 
 ## Development
 
 ```sh
-shfmt -d omega/omega.sh tests/launchers.test.sh
-shellcheck omega/omega.sh tests/launchers.test.sh
-tests/launchers.test.sh
+shfmt -d install.sh omega/*.sh tests/*.sh
+shellcheck install.sh omega/*.sh tests/*.sh
+tests/launchers.test.sh && tests/install.test.sh
 ```
 
-The test sources `omega.sh` in zsh and bash with a stub `claude` and checks the exact arguments each launcher passes, then checks the naming hook's slugs and that `agents.json` is valid and complete.
-
-To run Omega straight from a clone, so edits apply to the next session, symlink instead of copying: `ln -s "$PWD/omega" ~/.claude/omega` and `ln -s "$PWD/skills/wrap" ~/.claude/skills/wrap`.
+`launchers.test.sh` sources `omega.sh` in zsh and bash with a stub `claude` and checks the exact arguments each launcher passes, the `OMEGA_*` overrides, the `omega.local.json` merge and the refusal of invalid JSON, then the naming hook's slugs, that `agents.json` defines every agent `orchestrator.md` names, and that each has a description, prompt and model. `install.test.sh` runs `install.sh` twice in a temporary home and checks the links, the single rc line, the backups, the version check, the bash rc choice, and that a clone at the link target is refused. Your own install is a clone like anyone's: run `install.sh` from your working copy and edits apply to the next session.
 
 ## License
 

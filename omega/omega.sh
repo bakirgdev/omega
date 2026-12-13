@@ -4,14 +4,22 @@
 # Reads only the user-level files: a repo's own copy would reach the system
 # prompt before Claude Code's workspace trust check. The agents are passed
 # inline because interactive sessions refuse an --agents file path.
-# --model and --effort are starting values: /model and /effort change them in the session.
+# OMEGA_MODEL and OMEGA_EFFORT set the starting values; /model and /effort change them in the session.
+# ~/.claude/omega.local.json, if present, is merged over agents.json, so your worker changes survive updates.
 _claude_omega() {
-	local agents
-	agents="$(cat "$HOME/.claude/omega/agents.json")" || return
-	claude --model opus --effort xhigh \
-		--append-system-prompt-file "$HOME/.claude/omega/orchestrator.md" \
+	local dir="$HOME/.claude/omega" local_agents="$HOME/.claude/omega.local.json" agents
+	if [[ -f "$local_agents" ]]; then
+		agents="$(jq -ces '.[0] * .[1]' "$dir/agents.json" "$local_agents")"
+	else
+		agents="$(jq -ce . "$dir/agents.json")"
+	fi || {
+		echo "omega: agents.json or omega.local.json is not valid JSON" >&2
+		return 1
+	}
+	claude --model "${OMEGA_MODEL:-opus}" --effort "${OMEGA_EFFORT:-xhigh}" \
+		--append-system-prompt-file "$dir/orchestrator.md" \
 		--agents "$agents" \
-		--settings "$HOME/.claude/omega/settings.json" "$@"
+		--settings "$dir/settings.json" "$@"
 }
 
 claude-omega() { _claude_omega --permission-mode auto "$@"; }

@@ -6,12 +6,14 @@
 # inline because interactive sessions refuse an --agents file path.
 # OMEGA_MODEL and OMEGA_EFFORT set the starting values; /model and /effort change them in the session.
 # ~/.claude/omega.local.json, if present, is merged over agents.json, so your worker changes survive updates.
+# Each worker's prompt then gets its maxTurns, since a model cannot plan around a cap it cannot see.
 _claude_omega() {
 	local dir="$HOME/.claude/omega" local_agents="$HOME/.claude/omega.local.json" agents
+	local turns='map_values(if type == "object" and .maxTurns then .prompt += "\n\nYou have at most \(.maxTurns) turns. If the work will not fit, finish a coherent part and report what is done and what is left." else . end)'
 	if [[ -f "$local_agents" ]]; then
-		agents="$(jq -ces '.[0] * .[1]' "$dir/agents.json" "$local_agents")"
+		agents="$(jq -ces ".[0] * .[1] | $turns" "$dir/agents.json" "$local_agents")"
 	else
-		agents="$(jq -ce . "$dir/agents.json")"
+		agents="$(jq -ce "$turns" "$dir/agents.json")"
 	fi || {
 		echo "omega: agents.json or omega.local.json is not valid JSON" >&2
 		return 1

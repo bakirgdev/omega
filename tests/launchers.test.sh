@@ -53,6 +53,9 @@ done
 # omega.local.json is merged over agents.json, and an invalid one stops the launcher.
 printf '{"b": {"m": "y"}, "c": 2}\n' >"$home/.claude/omega.local.json"
 check bash "$home" 'claude-omega' "$(args '{"a":1,"b":{"m":"y","n":1},"c":2}')--permission-mode|auto|"
+# A worker with maxTurns gets the cap in its prompt, taken after the merge.
+printf '{"b": {"maxTurns": 5, "prompt": "p"}}\n' >"$home/.claude/omega.local.json"
+check bash "$home" 'claude-omega' "$(args '{"a":1,"b":{"m":"x","n":1,"maxTurns":5,"prompt":"p\n\nYou have at most 5 turns. If the work will not fit, finish a coherent part and report what is done and what is left."}}')--permission-mode|auto|"
 printf '{' >"$home/.claude/omega.local.json"
 check bash "$home" 'claude-omega' 'rc=1'
 
